@@ -281,7 +281,10 @@ class MainActivity : Activity() {
         val list = ListView(this)
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
         list.setOnItemClickListener { _, _, pos, _ ->
-            show
+                        shown = groups[pos].value; tab = "Photos"; showHome()
+        }
+        return list
+    }
             
     private fun searchView(): View {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -452,4 +455,6 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (root.childCount == 1) showHome() else super.onBackPressed()
     }
-        }
+}
+        
+                
