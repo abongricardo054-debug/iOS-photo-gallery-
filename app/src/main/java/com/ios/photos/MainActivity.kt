@@ -282,3 +282,174 @@ class MainActivity : Activity() {
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
         list.setOnItemClickListener { _, _, pos, _ ->
             show
+            
+    private fun searchView(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val input = EditText(this).apply {
+            hint = "Photos, albums, videos"
+            setSingleLine(true)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setBackgroundColor(Color.rgb(242, 242, 247))
+        }
+        val results = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        }
+        results.addView(photoGrid(all))
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                val q = s.toString().lowercase()
+                val found = all.filter {
+                    it.name.lowercase().contains(q) ||
+                    it.bucket.lowercase().contains(q) ||
+                    (q == "video" && it.video)
+                }
+                results.removeAllViews()
+                results.addView(photoGrid(found))
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        box.addView(input)
+        box.addView(results)
+        return box
+    }
+
+    private fun forYouView(): View {
+        val scroll = ScrollView(this)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(small("Featured Photos"))
+        val featured = all.shuffled().take(10)
+        featured.forEachIndexed { index, item ->
+            val img = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = LinearLayout.LayoutParams(-1, dp(260)).apply {
+                    setMargins(dp(16), dp(6), dp(16), dp(6))
+                }
+                setBackgroundColor(Color.rgb(242, 242, 247))
+                setOnClickListener { openViewer(featured, index) }
+            }
+            loadThumb(item.uri, img)
+            box.addView(img)
+        }
+        scroll.addView(box)
+        return scroll
+    }
+
+    private fun bottomBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.rgb(249, 249, 249))
+            setPadding(0, dp(6), 0, dp(8))
+        }
+        val tabs = listOf("▦" to "Photos", "♥" to "For You", "▤" to "Albums", "⌕" to "Search")
+        tabs.forEach { (icon, name) ->
+            val b = TextView(this).apply {
+                text = icon + "\n" + name
+                gravity = Gravity.CENTER
+                textSize = 12f
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                setTextColor(if (tab == name) Color.rgb(0, 122, 255) else Color.GRAY)
+                setOnClickListener {
+                    tab = name
+                    if (name == "Photos") shown = all
+                    showHome()
+                }
+            }
+            bar.addView(b)
+        }
+        return bar
+    }
+
+    private fun openViewer(items: List<MediaItem>, start: Int) {
+        var index = start
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+        }
+        val back = TextView(this).apply {
+            text = "‹"; textSize = 36f
+            setTextColor(Color.rgb(0, 122, 255))
+            setPadding(dp(10), 0, dp(20), 0)
+            setOnClickListener { showHome() }
+        }
+        val date = TextView(this).apply {
+            textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val share = TextView(this).apply {
+            text = "Share"; textSize = 16f
+            setTextColor(Color.rgb(0, 122, 255))
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        top.addView(back); top.addView(date); top.addView(share)
+        page.addView(top)
+
+        val holder = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            setBackgroundColor(Color.BLACK)
+        }
+        page.addView(holder)
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(16))
+        }
+        val prev = Button(this).apply { text = "‹ Previous" }
+        val next = Button(this).apply { text = "Next ›" }
+        controls.addView(prev); controls.addView(next)
+        page.addView(controls)
+
+        fun render() {
+            val item = items[index]
+            val fmt = SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
+            date.text = fmt.format(Date(item.date * 1000))
+            holder.removeAllViews()
+            if (item.video) {
+                val video = VideoView(this)
+                video.layoutParams = FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
+                video.setVideoURI(item.uri)
+                video.setMediaController(MediaController(this).apply { setAnchorView(video) })
+                holder.addView(video)
+                video.setOnPreparedListener { it.start() }
+            } else {
+                val img = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = FrameLayout.LayoutParams(-1, -1)
+                }
+                holder.addView(img)
+                thread {
+                    try {
+                        val input = contentResolver.openInputStream(item.uri)
+                        val bmp = BitmapFactory.decodeStream(input)
+                        input?.close()
+                        runOnUiThread { img.setImageBitmap(bmp) }
+                    } catch (e: Exception) { }
+                }
+            }
+            share.setOnClickListener {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = if (item.video) "video/*" else "image/*"
+                    putExtra(Intent.EXTRA_STREAM, item.uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(send, "Share"))
+            }
+        }
+        prev.setOnClickListener { if (index > 0) { index--; render() } }
+        next.setOnClickListener { if (index < items.size - 1) { index++; render() } }
+
+        root.removeAllViews()
+        root.addView(page, LinearLayout.LayoutParams(-1, -1))
+        render()
+    }
+
+    override fun onBackPressed() {
+        if (root.childCount == 1) showHome() else super.onBackPressed()
+    }
+        }
